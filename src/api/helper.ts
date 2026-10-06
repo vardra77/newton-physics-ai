@@ -43,7 +43,7 @@ if (import.meta.env.DEV) {
   (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN = true;
 }
 
-initializeAppCheck(app, {
+export const appCheck = initializeAppCheck(app, {
   provider: new ReCaptchaV3Provider(
     import.meta.env.VITE_CAPTCHA_KEY
   ),

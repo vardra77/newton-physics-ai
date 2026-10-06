@@ -1,0 +1,224 @@
+:root {
+    font-family:
+        Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI',
+        sans-serif;
+    color: var(--text-p);
+    background: var(--bg);
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+
+    --bg: #000000;
+    --accent: #ffffff;
+    --glass-bg: rgba(255, 255, 255, 0.03);
+    --glass-border: rgba(255, 255, 255, 0.08);
+    --text-p: #ffffff;
+    --text-s: #666666;
+    --skeleton-bg: rgba(255, 255, 255, 0.05);
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    font-family: inherit;
+}
+
+#root {
+    display: flex;
+    width: 100%;
+    min-height: 100vh;
+}
+
+body {
+    min-width: 320px;
+    min-height: 100vh;
+    margin: 0;
+    background-color: var(--bg);
+    color: var(--text-p);
+}
+
+button,
+input,
+textarea {
+    font: inherit;
+}
+
+.verification-page {
+    position: relative;
+    display: flex;
+    width: 100%;
+    min-height: 100vh;
+    flex-direction: column;
+    align-items: center;
+    padding: 32px 24px 24px;
+    overflow: hidden;
+    background:
+        radial-gradient(ellipse at 50% 43%, rgba(255, 255, 255, 0.055), transparent 46%),
+        var(--bg);
+}
+
+.site-brand {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    align-self: flex-start;
+    color: var(--text-p);
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+}
+
+.brand-mark {
+    color: var(--accent);
+    font-size: 24px;
+}
+
+.verification-card {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    width: min(100%, 480px);
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 56px 36px;
+    text-align: center;
+}
+
+.security-icon {
+    display: grid;
+    width: 72px;
+    height: 72px;
+    place-items: center;
+    margin-bottom: 28px;
+    border: 1px solid var(--glass-border);
+    border-radius: 18px;
+    background: var(--glass-bg);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25);
+    color: var(--accent);
+    font-size: 30px;
+    backdrop-filter: blur(20px);
+}
+
+.eyebrow {
+    margin: 0 0 12px;
+    color: var(--text-s);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.13em;
+}
+
+.verification-card h1 {
+    margin: 0;
+    color: var(--text-p);
+    font-size: clamp(27px, 5vw, 34px);
+    font-weight: 400;
+    letter-spacing: -0.045em;
+    line-height: 1.2;
+}
+
+.verification-copy {
+    max-width: 370px;
+    margin: 16px 0 30px;
+    color: var(--text-p);
+    font-size: 15px;
+    line-height: 1.7;
+}
+
+.verification-status {
+    display: inline-flex;
+    min-height: 24px;
+    align-items: center;
+    gap: 10px;
+    color: var(--text-p);
+    font-size: 14px;
+    font-weight: 550;
+}
+
+.loading-spinner {
+    color: var(--accent);
+    animation: spin 0.8s linear infinite;
+}
+
+.progress-track {
+    position: relative;
+    width: min(100%, 280px);
+    height: 4px;
+    overflow: hidden;
+    margin-top: 20px;
+    border-radius: 999px;
+    background: var(--glass-border);
+}
+
+.progress-bar {
+    position: absolute;
+    width: 38%;
+    height: 100%;
+    border-radius: inherit;
+    animation: progress 1.8s ease-in-out infinite;
+    background: var(--accent);
+}
+
+.verification-footnote {
+    margin: 22px 0 0;
+    color: var(--text-s);
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.page-footer {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    color: var(--text-s);
+    font-size: 12px;
+}
+
+.footer-separator {
+    color: var(--glass-border);
+}
+
+@keyframes spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@keyframes progress {
+    0% {
+        transform: translateX(-110%);
+    }
+
+    100% {
+        transform: translateX(280%);
+    }
+}
+
+@media (max-width: 480px) {
+    .verification-page {
+        padding: 24px 20px 20px;
+    }
+
+    .verification-card {
+        padding: 44px 8px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    *,
+    *::before,
+    *::after {
+        scroll-behavior: auto !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
+}
