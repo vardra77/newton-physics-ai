@@ -1,4 +1,6 @@
-import { initializeApp } from "firebase/app";
+
+//TODO mvoe system instructions to .env and also move appcheck to the app.ts api
+import app from './app';
 import {
   initializeAppCheck,
   ReCaptchaV3Provider,
@@ -12,16 +14,7 @@ import {
   HarmCategory
 } from "firebase/ai";
 
-const firebaseConfig = {
-  apiKey: import.meta.env.VITE_API_URL,
-  authDomain: "aiphysicslearning.firebaseapp.com",
-  projectId: "aiphysicslearning",
-  storageBucket: "aiphysicslearning.firebasestorage.app",
-  messagingSenderId: "556225287104",
-  appId: "1:556225287104:web:0187c8c057438020426e25",
-};
 
-const app = initializeApp(firebaseConfig);
 const safetySettings = [
   {
     category: HarmCategory.HARM_CATEGORY_HARASSMENT,
@@ -61,9 +54,11 @@ const model = getGenerativeModel(ai, {
   generationConfig: generationConfig
 });
 
+const chat: any = model.startChat();
+
 export async function sendReq(prompt: string) {
   try {
-    const result = await model.generateContent(prompt);
+    const result = await chat.sendMessage(prompt);
     console.log(result)
     return result.response;
   } catch (e) {
@@ -74,7 +69,7 @@ export async function sendReq(prompt: string) {
 
 export async function streamReq(prompt: string) {
   try {
-    const result = await model.generateContentStream(prompt);
+    const result = await chat.sendMessageStream(prompt);
     return result.stream;
   } catch (e) {
     console.error(e);

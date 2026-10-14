@@ -68,7 +68,13 @@ function Chat() {
                 <div className="orb"></div>
             </div>
             <nav className="sidebar">
-                <div className="icon-btn"> <i className="fa-solid fa-gear"></i> </div>
+                <span className="onboarding-brand-mark" aria-hidden="true">
+                    <i className="fa-solid fa-atom" />
+                </span>
+                <div className="buttons-cont">
+                    <div className="icon-btn"> <i className="fa-solid fa-user"></i> </div>
+                    <div className="icon-btn"> <i className="fa-solid fa-gear"></i> </div>
+                </div>
             </nav>
 
             <main className="workspace" id="mainWorkspace">
@@ -78,17 +84,19 @@ function Chat() {
                     </div>
                     <div className="action-grid">
                         <div className="action-card">
-                            <i className="fa-solid fa-user"></i>
-                            <h3>Identity</h3>
-                            <p>Learn about Physics</p>
+                            <i className="fa-solid fa-circle-exclamation"></i>
+                            <h3>Generate</h3>
+                            <p>Create practice problems that can help you solidfy physics math concepts</p>
                         </div>
                         <div className="action-card">
-                            <h3>Identity</h3>
-                            <p>Learn about Physics</p>
+                            <i className="fa-solid fa-feather-pointed"></i>
+                            <h3>Quiz</h3>
+                            <p>Create quizzes that help assess your knowledge</p>
                         </div>
                         <div className="action-card">
-                            <h3>Identity</h3>
-                            <p>Learn about Physics</p>
+                            <i className="fa-solid fa-question"></i>
+                            <h3>Learn</h3>
+                            <p>Clarify any questions that you may have on any physiscs concept</p>
                         </div>
                     </div>
                     <div id="output">
