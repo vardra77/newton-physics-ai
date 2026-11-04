@@ -1,9 +1,9 @@
 import app from './app';
-import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword } from "firebase/auth";
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from "firebase/auth";
 
 export const auth = getAuth(app);
 
-export function GetUser() {
+export function getUser() {
     return auth.currentUser;
 }
 
@@ -26,6 +26,14 @@ export async function SignUserIn(email: string, password: string) {
             email,
             password
         )
+    } catch(e) {
+        throw(e);
+    }
+}
+
+export async function signUserOut() {
+    try {
+        await signOut(auth);
     } catch(e) {
         throw(e);
     }

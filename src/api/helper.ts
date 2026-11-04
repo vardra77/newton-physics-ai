@@ -1,4 +1,3 @@
-
 //TODO mvoe system instructions to .env and also move appcheck to the app.ts api
 import app from './app';
 import {
@@ -54,12 +53,23 @@ const model = getGenerativeModel(ai, {
   generationConfig: generationConfig
 });
 
-const chat: any = model.startChat();
+const chats: Record<string, any> = {};
 
-export async function sendReq(prompt: string) {
+const getChat = (index: string, history: Array<any> = []) => {
+  var chat: any = chats[index];
+  if (!chat) {
+    chat = model.startChat({
+      history: history
+    });
+    chats[index] = chat;
+  }
+  return chat;
+}
+
+export async function sendReq(index: string, history: any, prompt: string) {
+  const chat: any = getChat(index, history);
   try {
     const result = await chat.sendMessage(prompt);
-    console.log(result)
     return result.response;
   } catch (e) {
     console.error(e);
@@ -67,7 +77,9 @@ export async function sendReq(prompt: string) {
   }
 }
 
-export async function streamReq(prompt: string) {
+export async function streamReq(index: string, history: any, prompt: string) {
+  const chat: any = getChat(index, history);
+  console.log(chat, history)
   try {
     const result = await chat.sendMessageStream(prompt);
     return result.stream;

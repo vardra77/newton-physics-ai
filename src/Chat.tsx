@@ -1,20 +1,68 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import ReactMarkdown from "react-markdown";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
 import "./styles/Chat.css";
-import { streamReq } from './api/helper'
+import { streamReq } from './api/helper';
+import { createChat, getUserChats, updateChatHistory } from './api/chat';
+import type { Content } from "firebase/ai";
+import { signUserOut, getUser } from './api/auth.js';
 
-type Message = {
-    role: 'user' | 'helper',
-    message: string
+/*
+{
+        role: "user",
+        parts: [{ type: "text", text: "Hello, I have 2 dogs in my house." }],
+      },
+*/
+
+type Chat = {
+    id: string,
+    messages: Content[],
+    name: string
 }
 
 function Chat() {
+    const navigate = useNavigate();
     const [inputBody, setInputBody] = useState("");
     const [isLoading, setIsLoading] = useState(false)
-    const [messages, setMessages] = useState<Message[]>([]);
+    const [messages, setMessages] = useState<Content[]>([]);
+    const [chats, setChats] = useState<Chat[]>([]);
+    const [current, setCurrent] = useState<number | null>(null);
+    const [isLoggingOut, setIsLoggingOut] = useState(false);
+    const [logoutError, setLogoutError] = useState("");
+    const user = getUser();
+
+    const handleLogout = async () => {
+        setIsLoggingOut(true);
+        setLogoutError("");
+        try {
+            await signUserOut();
+            navigate('/login', { replace: true });
+        } catch (error) {
+            setLogoutError('Unable to log out. Please try again.');
+        } finally {
+            setIsLoggingOut(false);
+        }
+    };
+
+    const onNewChat = () => {
+        setInputBody("");
+        setMessages([]);
+        setCurrent(null);
+    }
+
+    const openChat = async (index: number) => {
+        if (current == index) return;
+        if (chats.length == 0) return;
+
+        const data: Chat = chats[index];
+        if (!data) return;
+
+        setMessages(data.messages);
+        setCurrent(index)
+    }
 
     const onSubmit = async (event: any) => {
         event.preventDefault();
@@ -22,44 +70,69 @@ function Chat() {
         const msg = inputBody.trim();
         if (isLoading || !msg) return;
 
-        setMessages((prev) => [
-            ...prev,
-            {
-                role: 'user',
-                message: msg
-            }
-        ]);
+        const userMessage: Content = {
+            role: 'user',
+            parts: [{ type: 'text', text: msg }]
+        };
 
+        const updatedMessages = [...messages, userMessage];
+        setMessages(updatedMessages);
         setInputBody("");
         setIsLoading(true);
 
         try {
-            const stream = await streamReq(inputBody);
-            setMessages((prev) => [
-                ...prev,
-                {
-                    role: 'helper',
-                    message: "",
-                },
-            ]);
-            var loaded = ""
+            const stream = await streamReq("Test", messages, msg);
+
+            let loaded = "";
+
+            const helperMessage: Content = {
+                role: 'model',
+                parts: [{ type: 'text', text: "" }]
+            };
+
+            updatedMessages.push(helperMessage);
+            setMessages([...updatedMessages]);
+
             for await (const chunk of stream) {
-                setIsLoading(false);
-                const chunkText = chunk.text();
-                loaded += chunkText;
-                setMessages((prev) => {
-                    const updated = [...prev];
-                    const lastMsg = updated[updated.length - 1];
-                    if (lastMsg?.role == 'helper') {
-                        lastMsg.message = loaded;
-                    }
-                    return updated;
-                })
+                loaded += chunk.text();
+
+                helperMessage.parts[0] = { type: 'text', text: loaded };
+
+                setMessages([...updatedMessages]);
             }
+
+            if (current === null) {
+                await createChat(user?.uid || "", updatedMessages);
+                //setCurrent()
+            } else {
+                const id = chats[current]?.id;
+                await updateChatHistory(user?.uid || "", id, 
+                    userMessage,
+                    {
+                        role: 'model',
+                        parts: [{ type: 'text', text: loaded }]
+                    });
+            }
+        } catch (error) {
+            console.error(error);
         } finally {
             setIsLoading(false);
         }
-    }
+    };
+
+    useEffect(() => {
+        const load = async () => {
+            if (!user) return;
+            try {
+                const chats = await getUserChats(user?.uid); //TODO rewrite the getuserChats method to only return ids
+                setChats(chats || []);
+            } catch (e) {
+                console.error(e);
+            }
+        }
+        load();
+    }, [user])
+
     return (
         <>
             <title>Newton-Physics.AI</title>
@@ -68,12 +141,47 @@ function Chat() {
                 <div className="orb"></div>
             </div>
             <nav className="sidebar">
-                <span className="onboarding-brand-mark" aria-hidden="true">
-                    <i className="fa-solid fa-atom" />
+                <span aria-hidden="true" className="header-logo" onClick={() => { navigate("/") }}>
+                    <h6><i className="fa-solid fa-atom" /> Newton-Physics.AI</h6>
                 </span>
+                <button className="chat-btn" style={{ marginLeft: 4 }} onClick={onNewChat}>
+                    <h6><i className="fa-solid fa-pen-to-square" aria-hidden="true" /> New chat</h6>
+                </button>
+                <div className="chats-cont">
+                    <div className="chats-header">
+                        <h6>Chats:</h6>
+                    </div>
+                    {chats.map((chat, index) => (
+                        <button key={index} className="chat-btn" onClick={() => { openChat(index) }}>
+                            <h6>{chat.name}</h6>
+                        </button>
+                    ))}
+                </div>
                 <div className="buttons-cont">
-                    <div className="icon-btn"> <i className="fa-solid fa-user"></i> </div>
-                    <div className="icon-btn"> <i className="fa-solid fa-gear"></i> </div>
+                    <div className="account-menu">
+                        <button
+                            className="icon-btn"
+                            type="button"
+                            aria-label="Account options"
+                            aria-haspopup="menu"
+                        >
+                            <i className="fa-solid fa-user" aria-hidden="true" />
+                            <h6 style={{ marginTop: 18 }}>{user?.displayName || user?.email || 'Account'}</h6>
+                        </button>
+                        <div className="acc-options" role="menu" aria-label="Account options">
+                            <button
+                                className="logout-option"
+                                type="button"
+                                role="menuitem"
+                                onClick={handleLogout}
+                                disabled={isLoggingOut}
+                            >
+                                <i className="fa-solid fa-arrow-right-from-bracket" aria-hidden="true" />
+                                {isLoggingOut ? 'Logging out...' : 'Log out'}
+                            </button>
+                            {logoutError && <p className="logout-error" role="alert">{logoutError}</p>}
+                        </div>
+                    </div>
                 </div>
             </nav>
 
@@ -101,18 +209,23 @@ function Chat() {
                     </div>
                     <div id="output">
                         {messages.map((msg, index) => (
-                            <div key={index} className={`message-${msg.role}`}>
-                                {msg.role == 'helper' ? (
-                                    <ReactMarkdown
-                                        remarkPlugins={[remarkMath]}
-                                        rehypePlugins={[rehypeKatex]}
-                                    >
-                                        {msg.message}
-                                    </ReactMarkdown>
-                                ) : (
-                                    <p>{msg.message}</p>
-                                )}
-                            </div>
+                            msg.parts.map((part, i) => {
+                                if (part.type !== "text") return null;
+                                return (
+                                    <div key={i} className={`message-${msg.role}`}>
+                                        {msg.role == 'model' ? (
+                                            <ReactMarkdown
+                                                remarkPlugins={[remarkMath]}
+                                                rehypePlugins={[rehypeKatex]}
+                                            >
+                                                {part.text}
+                                            </ReactMarkdown>
+                                        ) : (
+                                            <p>{part.text}</p>
+                                        )}
+                                    </div>
+                                )
+                            })
                         ))}
                         {isLoading && (
                             <div className="skeleton-container" role="status" aria-label="Generating response">
