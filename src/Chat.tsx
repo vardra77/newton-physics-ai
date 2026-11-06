@@ -5,17 +5,34 @@ import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
 import "./styles/Chat.css";
-import { streamReq } from './api/helper';
+import { streamReq, createTitle } from './api/helper';
 import { createChat, getUserChats, updateChatHistory } from './api/chat';
 import type { Content } from "firebase/ai";
 import { signUserOut, getUser } from './api/auth.js';
 
 /*
-{
-        role: "user",
-        parts: [{ type: "text", text: "Hello, I have 2 dogs in my house." }],
-      },
+Message templates
 */
+const templates = [
+    {
+        title: "Generate",
+        desc: "Create practice problems that can help you solidfy physics math concepts",
+        prompt: "Create a physics problem that tests newtonian physics",
+        icon: "fa-solid fa-circle-exclamation"
+    },
+    {
+        title: "Quiz",
+        desc: "Create quizzes that help assess your knowledge",
+        prompt: "Create a quiz that assess newtonian physics",
+        icon: "fa-solid fa-feather-pointed"
+    },
+    {
+        title: "Learn",
+        desc: "Clarify any questions that you may have on any physiscs concept",
+        prompt: "Explain newtonian physics to me as if I were a five year old",
+        icon: "fa-solid fa-question"
+    }
+]
 
 type Chat = {
     id: string,
@@ -27,6 +44,7 @@ function Chat() {
     const navigate = useNavigate();
     const [inputBody, setInputBody] = useState("");
     const [isLoading, setIsLoading] = useState(false)
+    const [initialized, setInitialized] = useState(false);
     const [messages, setMessages] = useState<Content[]>([]);
     const [chats, setChats] = useState<Chat[]>([]);
     const [current, setCurrent] = useState<number | null>(null);
@@ -53,6 +71,11 @@ function Chat() {
         setCurrent(null);
     }
 
+    const selectTemplate = (prompt: string) => {
+        onNewChat();
+        setInputBody(prompt);
+    }
+
     const openChat = async (index: number) => {
         if (current == index) return;
         if (chats.length == 0) return;
@@ -70,6 +93,8 @@ function Chat() {
         const msg = inputBody.trim();
         if (isLoading || !msg) return;
 
+        const tempName = `${msg.slice(0, 6)}...`;
+
         const userMessage: Content = {
             role: 'user',
             parts: [{ type: 'text', text: msg }]
@@ -79,6 +104,27 @@ function Chat() {
         setMessages(updatedMessages);
         setInputBody("");
         setIsLoading(true);
+
+        let targetIndex = current;
+        let newChatList = [...chats];
+
+        if (targetIndex === null) {
+            const placeholderChat: Chat = {
+                id: 'temp',
+                name: tempName,
+                messages: updatedMessages
+            };
+            newChatList = [placeholderChat, ...chats];
+            targetIndex = 0;
+
+            setChats(newChatList);
+            setCurrent(targetIndex);
+        } else {
+            newChatList = newChatList.map((chat, index) =>
+                index === targetIndex ? { ...chat, messages: updatedMessages } : chat
+            );
+            setChats(newChatList);
+        }
 
         try {
             const stream = await streamReq("Test", messages, msg);
@@ -102,11 +148,17 @@ function Chat() {
             }
 
             if (current === null) {
-                await createChat(user?.uid || "", updatedMessages);
-                //setCurrent()
+                const chatName = await createTitle(msg);
+                const data = await createChat(user?.uid || "", chatName || tempName, updatedMessages);
+                if (!data) return;
+
+                setChats(prevChats =>
+                    prevChats.map((chat, index) => (index == targetIndex ? data : chat))
+                );
+
             } else {
                 const id = chats[current]?.id;
-                await updateChatHistory(user?.uid || "", id, 
+                await updateChatHistory(user?.uid || "", id,
                     userMessage,
                     {
                         role: 'model',
@@ -126,12 +178,21 @@ function Chat() {
             try {
                 const chats = await getUserChats(user?.uid); //TODO rewrite the getuserChats method to only return ids
                 setChats(chats || []);
+                setInitialized(true);
             } catch (e) {
                 console.error(e);
             }
         }
         load();
     }, [user])
+
+    if (!initialized) {
+        return (
+            <div>
+                <i className="fa-solid fa-atom" />
+            </div>
+        )
+    }
 
     return (
         <>
@@ -144,7 +205,7 @@ function Chat() {
                 <span aria-hidden="true" className="header-logo" onClick={() => { navigate("/") }}>
                     <h6><i className="fa-solid fa-atom" /> Newton-Physics.AI</h6>
                 </span>
-                <button className="chat-btn" style={{ marginLeft: 4 }} onClick={onNewChat}>
+                <button className="chat-btn" onClick={onNewChat}>
                     <h6><i className="fa-solid fa-pen-to-square" aria-hidden="true" /> New chat</h6>
                 </button>
                 <div className="chats-cont">
@@ -152,8 +213,8 @@ function Chat() {
                         <h6>Chats:</h6>
                     </div>
                     {chats.map((chat, index) => (
-                        <button key={index} className="chat-btn" onClick={() => { openChat(index) }}>
-                            <h6>{chat.name}</h6>
+                        <button key={index} className="chat-btn chat-title-btn" onClick={() => { openChat(index) }}>
+                            <h6 className="chat-title"><span>{chat.name}</span></h6>
                         </button>
                     ))}
                 </div>
@@ -191,24 +252,19 @@ function Chat() {
                         <h1>Newton-Physics.AI <span>Learn Physics</span></h1>
                     </div>
                     <div className="action-grid">
-                        <div className="action-card">
-                            <i className="fa-solid fa-circle-exclamation"></i>
-                            <h3>Generate</h3>
-                            <p>Create practice problems that can help you solidfy physics math concepts</p>
-                        </div>
-                        <div className="action-card">
-                            <i className="fa-solid fa-feather-pointed"></i>
-                            <h3>Quiz</h3>
-                            <p>Create quizzes that help assess your knowledge</p>
-                        </div>
-                        <div className="action-card">
-                            <i className="fa-solid fa-question"></i>
-                            <h3>Learn</h3>
-                            <p>Clarify any questions that you may have on any physiscs concept</p>
-                        </div>
+
+                        {templates.map((temp, index) => {
+                            return (
+                                <div key={index} onClick={() => { selectTemplate(temp.prompt) }} className="action-card">
+                                    <i className={temp.icon}></i>
+                                    <h3>{temp.title}</h3>
+                                    <p>{temp.desc}</p>
+                                </div>
+                            )
+                        })}
                     </div>
                     <div id="output">
-                        {messages.map((msg, index) => (
+                        {messages.map((msg) => (
                             msg.parts.map((part, i) => {
                                 if (part.type !== "text") return null;
                                 return (

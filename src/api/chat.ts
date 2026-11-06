@@ -6,11 +6,11 @@ import { v4 as uuidv4 } from 'uuid'; // Import the v4 generator
 const STORE = "Users";
 
 // Create a new chat table in the users chats collection
-export async function createChat(userId: string, messages: any[]) {
+export async function createChat(userId: string, name: string, messages: any[]) {
     if(!userId || userId == "") return;
 
     const data = {
-        name: "Test",
+        name: name,
         messages: messages
     }
     try {

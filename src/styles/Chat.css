@@ -67,16 +67,16 @@ body {
 .sidebar {
   position: relative;
   width: 150px;
+  flex: 0 0 150px;
   height: 100%;
   background-color: var(--glass-bg);
   backdrop-filter: blur(20px);
   border-right: 1px solid var(--glass-border);
   display: flex;
   flex-direction: column;
-  align-items: left;
+  align-items: stretch;
   z-index: 10;
-  padding-top: 5px;
-  padding-bottom: 5px;
+  padding: 8px 10px;
 }
 
 .header-logo {
@@ -105,55 +105,81 @@ body {
 }
 
 .chats-header {
-  margin-right: 110px;
-  height: 20px;
   color: var(--text-s);
 }
 
+.chats-header h6 {
+  margin: 0 0 8px;
+}
+
 .chats-cont {
-  width: 150px;
+  display: flex;
+  width: 100%;
   height: auto;
   padding-left: 5px;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
 }
 
 .chat-btn {
   display: flex;
-  width: 95%;
-  height: 30px;
+  width: 100%;
+  height: 20px;
   position: relative;
   align-items: center;
   justify-content: flex-start;
-  padding-left: 1px;
+  padding: 0 4px;
   background: rgba(12, 12, 12, 0);
   text-align: left;
   cursor: pointer;
   border: 0px;
   color: var(--text-s);
   transition: color 0.25s ease-out;
+  margin-bottom: 8px;
 }
 
 .chat-btn::before {
   content: "";
   position: absolute;
-  margin-bottom: 5px;
   left: 0;
   bottom: 0;
   width: 0;
   height: 1px;
   background-color: var(--text-s);
+  pointer-events: none;
   transition: width 0.25s ease-out;
 }
 
 .chat-btn:hover::before,
-.chat-btn:focus-within::before {
+.chat-btn:focus-visible::before {
   width: 100%;
 }
 
 .chat-btn:hover,
-.chat-btn:focus-within {
+.chat-btn:focus-visible {
   color: var(--text-p);
+}
+
+.chat-title-btn {
+  container-type: inline-size;
+  overflow: hidden;
+}
+
+.chat-title {
+  width: max-content;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.chat-title-btn:hover .chat-title,
+.chat-title-btn:focus-visible .chat-title {
+  animation: chat-title-scroll 8s linear 0.4s 1 forwards;
+}
+
+@keyframes chat-title-scroll {
+  to {
+    transform: translateX(min(0px, calc(100cqi - 100%)));
+  }
 }
 
 .icon-btn {

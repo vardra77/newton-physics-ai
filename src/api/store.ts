@@ -13,6 +13,7 @@ export async function setData(data: any, store: string, id = uuidv4()) {
             ref,
             data
         );
+        data['id'] = id;
         return data;
     } catch (e) {
         console.error(e);
