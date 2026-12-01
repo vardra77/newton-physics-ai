@@ -1,14 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ReactMarkdown from "react-markdown";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
 import "./styles/Chat.css";
-import { streamReq, createTitle } from './api/helper';
+import { streamReq, createTitle, reqQuiz } from './api/helper';
 import { createChat, getUserChats, updateChatHistory } from './api/chat';
 import type { Content } from "firebase/ai";
 import { signUserOut, getUser } from './api/auth.js';
+import Quiz from './components/Quiz.js'
 
 /*
 Message templates
@@ -40,7 +41,55 @@ type Chat = {
     name: string
 }
 
+type QuizChoice = {
+    index: number,
+    content: string,
+    reasoning: string
+}
+
+type QuizQuestion = {
+    content: string,
+    answer: number,
+    choices: QuizChoice[]
+}
+
+type QuizOutput = {
+    type: 'quiz',
+    questions: QuizQuestion[]
+}
+
+function isQuizOutput(value: unknown): value is QuizOutput {
+    if (!value || typeof value !== 'object') return false;
+    const quiz = value as { type?: unknown; questions?: unknown };
+    if (quiz.type !== 'quiz' || !Array.isArray(quiz.questions) || quiz.questions.length === 0) return false;
+
+    return quiz.questions.every((question: unknown) => {
+        if (!question || typeof question !== 'object') return false;
+        const item = question as { content?: unknown; answer?: unknown; choices?: unknown };
+        if (typeof item.content !== 'string' || !Number.isInteger(item.answer) || !Array.isArray(item.choices) || item.choices.length === 0) {
+            return false;
+        }
+
+        return item.choices.every((choice: unknown) => {
+            if (!choice || typeof choice !== 'object') return false;
+            const option = choice as { index?: unknown; content?: unknown; reasoning?: unknown };
+            return Number.isInteger(option.index) && typeof option.content === 'string' && typeof option.reasoning === 'string';
+        }) && item.choices.some((choice: QuizChoice) => choice.index === item.answer);
+    });
+}
+
+function parseQuizOutput(text: string): QuizOutput | null {
+    try {
+        const parsed: unknown = JSON.parse(text);
+        return isQuizOutput(parsed) ? parsed : null;
+    } catch {
+        return null;
+    }
+}
+
 function Chat() {
+    const containerRef = useRef<HTMLDivElement>(null);
+
     const navigate = useNavigate();
     const [inputBody, setInputBody] = useState("");
     const [isLoading, setIsLoading] = useState(false)
@@ -50,6 +99,7 @@ function Chat() {
     const [current, setCurrent] = useState<number | null>(null);
     const [isLoggingOut, setIsLoggingOut] = useState(false);
     const [logoutError, setLogoutError] = useState("");
+    const [requestError, setRequestError] = useState("");
     const user = getUser();
 
     const handleLogout = async () => {
@@ -69,6 +119,7 @@ function Chat() {
         setInputBody("");
         setMessages([]);
         setCurrent(null);
+        setRequestError("");
     }
 
     const selectTemplate = (prompt: string) => {
@@ -85,6 +136,7 @@ function Chat() {
 
         setMessages(data.messages);
         setCurrent(index)
+        setRequestError("");
     }
 
     const onSubmit = async (event: any) => {
@@ -104,6 +156,7 @@ function Chat() {
         setMessages(updatedMessages);
         setInputBody("");
         setIsLoading(true);
+        setRequestError("");
 
         let targetIndex = current;
         let newChatList = [...chats];
@@ -127,24 +180,45 @@ function Chat() {
         }
 
         try {
-            const stream = await streamReq("Test", messages, msg);
-
             let loaded = "";
-
+            const isQuizRequest = /\bquiz\b/i.test(msg);
             const helperMessage: Content = {
                 role: 'model',
                 parts: [{ type: 'text', text: "" }]
             };
 
-            updatedMessages.push(helperMessage);
-            setMessages([...updatedMessages]);
-
-            for await (const chunk of stream) {
-                loaded += chunk.text();
-
+            if (isQuizRequest) {
+                const generatedQuiz = await reqQuiz(msg);
+                const generatedData: unknown = JSON.parse(generatedQuiz);
+                if (!generatedData || typeof generatedData !== 'object') {
+                    throw new Error('Quiz generation returned an invalid structure.');
+                }
+                const questions = (generatedData as Record<string, unknown>).questions;
+                if (!Array.isArray(questions)) {
+                    throw new Error('Quiz generation returned an invalid structure.');
+                }
+                const quizOutput: unknown = {
+                    type: 'quiz',
+                    questions
+                };
+                if (!isQuizOutput(quizOutput)) {
+                    throw new Error('Quiz generation returned an invalid structure.');
+                }
+                loaded = JSON.stringify(quizOutput);
                 helperMessage.parts[0] = { type: 'text', text: loaded };
-
+                updatedMessages.push(helperMessage);
                 setMessages([...updatedMessages]);
+            } else {
+                updatedMessages.push(helperMessage);
+                setMessages([...updatedMessages]);
+                const stream = await streamReq("Test", messages, msg);
+                for await (const chunk of stream) {
+                    loaded += chunk.text();
+
+                    helperMessage.parts[0] = { type: 'text', text: loaded };
+
+                    setMessages([...updatedMessages]);
+                }
             }
 
             if (current === null) {
@@ -167,6 +241,7 @@ function Chat() {
             }
         } catch (error) {
             console.error(error);
+            setRequestError('Unable to generate a response. Please try again.');
         } finally {
             setIsLoading(false);
         }
@@ -183,14 +258,37 @@ function Chat() {
                 console.error(e);
             }
         }
-        load();
-    }, [user])
+        if(!initialized) {
+            load();
+        }
+
+        const el = containerRef.current;
+        if (el) {
+            el.scrollTop = el.scrollHeight;
+        }
+
+    }, [user, messages])
 
     if (!initialized) {
         return (
-            <div>
-                <i className="fa-solid fa-atom" />
-            </div>
+            <main className="workspace loading-screen">
+                <div className="loading-content">
+                    <i className="fa-solid fa-atom" aria-hidden="true" />
+                    <div
+                        className="verification-status"
+                        role="status"
+                        aria-live="polite"
+                        aria-label="Waiting for the server to verify your browser"
+                    >
+                        <i className="fa-solid fa-circle-notch loading-spinner" aria-hidden="true" />
+                        <span>Waiting for the server...</span>
+                    </div>
+
+                    <div className="progress-track" aria-hidden="true">
+                        <span className="progress-bar" />
+                    </div>
+                </div>
+            </main>
         )
     }
 
@@ -246,7 +344,7 @@ function Chat() {
                 </div>
             </nav>
 
-            <main className="workspace" id="mainWorkspace">
+            <main className="workspace" id="mainWorkspace" ref={containerRef}>
                 <div className="landing-content" id="landingUI">
                     <div className="hero-text">
                         <h1>Newton-Physics.AI <span>Learn Physics</span></h1>
@@ -266,21 +364,30 @@ function Chat() {
                     <div id="output">
                         {messages.map((msg) => (
                             msg.parts.map((part, i) => {
-                                if (part.type !== "text") return null;
-                                return (
-                                    <div key={i} className={`message-${msg.role}`}>
-                                        {msg.role == 'model' ? (
-                                            <ReactMarkdown
-                                                remarkPlugins={[remarkMath]}
-                                                rehypePlugins={[rehypeKatex]}
-                                            >
-                                                {part.text}
-                                            </ReactMarkdown>
-                                        ) : (
-                                            <p>{part.text}</p>
-                                        )}
-                                    </div>
-                                )
+                                const quiz = msg.role === 'model' && part.type === 'text'
+                                    ? parseQuizOutput(part.text)
+                                    : null;
+                                if (quiz) {
+                                    return <Quiz key={i} quiz={quiz} />;
+                                }
+                                if (part.type == "text") {
+                                    return (
+                                        <div key={i} className={`message-${msg.role}`}>
+                                            {msg.role == 'model' ? (
+                                                <ReactMarkdown
+                                                    remarkPlugins={[remarkMath]}
+                                                    rehypePlugins={[rehypeKatex]}
+                                                >
+                                                    {part.text}
+                                                </ReactMarkdown>
+                                            ) : (
+                                                <p>{part.text}</p>
+                                            )}
+                                        </div>
+                                    )
+                                } else {
+                                    return null;
+                                }
                             })
                         ))}
                         {isLoading && (
@@ -290,6 +397,7 @@ function Chat() {
                                 <div className="skeleton-line" aria-hidden="true"></div>
                             </div>
                         )}
+                        {requestError && <p className="chat-error" role="alert">{requestError}</p>}
                     </div>
                     <form className="input-area" onSubmit={onSubmit}>
                         <i className="fa-solid fa-comments" style={{ color: 'var(--text-s)', fontSize: '14px' }}></i>

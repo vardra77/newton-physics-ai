@@ -16,21 +16,18 @@
 }
 
 #root {
-  display: flex;
+   display: flex;
   width: 100%;
-  min-height: 100vh;
-  /* Replaces height: 100% */
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
 }
 
 body {
-  background-color: var(--bg);
-  color: var(--text-p);
-  min-height: 100vh;
-  /* Replaces height: 100vh */
-  width: 100vw;
-  display: flex;
-  overflow-y: auto;
-  /* Replaces overflow: hidden */
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
 }
 
 .liquid-layer {
@@ -69,9 +66,15 @@ body {
   width: 150px;
   flex: 0 0 150px;
   height: 100%;
+  min-height: 0;
+
+  overflow-y: auto;
+  overflow-x: hidden;
+
   background-color: var(--glass-bg);
   backdrop-filter: blur(20px);
   border-right: 1px solid var(--glass-border);
+
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -113,10 +116,12 @@ body {
 }
 
 .chats-cont {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: visible;
+
   display: flex;
-  width: 100%;
-  height: auto;
-  padding-left: 5px;
   flex-direction: column;
   align-items: stretch;
 }
@@ -232,9 +237,8 @@ body {
 .acc-options {
   position: absolute;
   z-index: 31;
-  bottom: 0;
-  left: calc(100% + 12px);
-  min-width: 156px;
+  bottom: 50px;
+  min-width: 100px;
   padding: 6px;
   border: 1px solid var(--glass-border);
   border-radius: 12px;
@@ -242,7 +246,7 @@ body {
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
   opacity: 0;
   visibility: hidden;
-  transform: translateX(-4px);
+  transform: translateY(4px);
   transition: opacity 140ms ease, transform 140ms ease, visibility 140ms ease;
   backdrop-filter: blur(20px);
 }
@@ -296,24 +300,26 @@ body {
 
 .workspace {
   flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
   display: flex;
   flex-direction: column;
+  overflow-y: auto;
   z-index: 5;
   position: relative;
 }
 
 #output {
   flex: 1;
-  /* Forces the output container to fill all remaining space */
-  overflow-y: auto;
-  /* Re-enables your scrollbar framework safely */
+  min-height: 0;
+  min-width: 0;
   width: 100%;
+
   display: flex;
   flex-direction: column;
   gap: 24px;
-  padding-bottom: 40px;
-  min-height: 0;
-  /* CRITICAL: Allows flex containers to shrink and scroll */
+  padding: 20px 10px 100px 10px;
 }
 
 .message {
@@ -351,14 +357,12 @@ body {
 .landing-content {
   display: flex;
   flex-direction: column;
-  height: 100%;
+  height: auto;
   width: 100%;
   max-width: 900px;
-  /* Aligns smoothly with your #output size */
   margin: 0 auto;
   padding: 40px 20px 20px 20px;
   justify-content: center;
-  /* Centers items vertically when empty */
   transition: all 0.6s cubic-bezier(0.16, 1, 0.3, 1);
   z-index: 20;
 }
@@ -419,8 +423,12 @@ body {
 }
 
 .input-area {
-  flex-shrink: 0;
-  /* Blocks the input box from collapsing or shrinking */
+  position: fixed;
+  bottom: 24px;
+  left: calc(50% + 75px);
+  transform: translateX(-50%);
+  width: min(800px, calc(100vw - 190px));
+  z-index: 1000;
   background: var(--glass-bg);
   border: 1px solid var(--glass-border);
   backdrop-filter: blur(20px);
@@ -429,10 +437,8 @@ body {
   display: flex;
   align-items: center;
   gap: 16px;
-  margin-top: 20px;
-  margin-bottom: 20px;
-  /* Adds breathing room at the bottom edge */
 }
+
 
 input {
   background-color: transparent;
