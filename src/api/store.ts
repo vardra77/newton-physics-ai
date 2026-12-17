@@ -36,11 +36,10 @@ export async function updateData(updates: any, store: string, id: string) {
     if (!ref) return;
 
     try {
-        console.log(updates);
         await updateDoc(ref, updates);
-        console.log("Updayed")
     } catch (e) {
-
+        console.error(e);
+        return;
     }
 }
 

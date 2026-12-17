@@ -5,11 +5,14 @@ import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
 import "./styles/Chat.css";
-import { streamReq, createTitle, reqQuiz } from './api/helper';
-import { createChat, getUserChats, updateChatHistory } from './api/chat';
+import { createTitle } from './api/helper';
+import { createChat, getUserChats, updateChatHistory, sendMessage } from './api/chat';
+import type { Chat } from './api/chat.js';
 import type { Content } from "firebase/ai";
 import { signUserOut, getUser } from './api/auth.js';
-import Quiz from './components/Quiz.js'
+import {Quiz, ParseQuiz} from './components/Quiz.js'
+import { v4 as uuidv4 } from 'uuid';
+import { QuotaReached, GetMessage } from './api/quota.js';
 
 /*
 Message templates
@@ -35,74 +38,34 @@ const templates = [
     }
 ]
 
-type Chat = {
-    id: string,
-    messages: Content[],
-    name: string
-}
+const requestTypes = [
+    { value: 'message', label: 'Message / text', description: 'Ask a physics question', icon: 'fa-solid fa-comments' },
+    { value: 'quiz', label: 'Quiz', description: 'Test your understanding', icon: 'fa-solid fa-clipboard-question' },
+    { value: 'study-guide', label: 'Study guide', description: 'Review a topic step by step', icon: 'fa-solid fa-book-open' }
+];
 
-type QuizChoice = {
-    index: number,
-    content: string,
-    reasoning: string
-}
-
-type QuizQuestion = {
-    content: string,
-    answer: number,
-    choices: QuizChoice[]
-}
-
-type QuizOutput = {
-    type: 'quiz',
-    questions: QuizQuestion[]
-}
-
-function isQuizOutput(value: unknown): value is QuizOutput {
-    if (!value || typeof value !== 'object') return false;
-    const quiz = value as { type?: unknown; questions?: unknown };
-    if (quiz.type !== 'quiz' || !Array.isArray(quiz.questions) || quiz.questions.length === 0) return false;
-
-    return quiz.questions.every((question: unknown) => {
-        if (!question || typeof question !== 'object') return false;
-        const item = question as { content?: unknown; answer?: unknown; choices?: unknown };
-        if (typeof item.content !== 'string' || !Number.isInteger(item.answer) || !Array.isArray(item.choices) || item.choices.length === 0) {
-            return false;
-        }
-
-        return item.choices.every((choice: unknown) => {
-            if (!choice || typeof choice !== 'object') return false;
-            const option = choice as { index?: unknown; content?: unknown; reasoning?: unknown };
-            return Number.isInteger(option.index) && typeof option.content === 'string' && typeof option.reasoning === 'string';
-        }) && item.choices.some((choice: QuizChoice) => choice.index === item.answer);
-    });
-}
-
-function parseQuizOutput(text: string): QuizOutput | null {
-    try {
-        const parsed: unknown = JSON.parse(text);
-        return isQuizOutput(parsed) ? parsed : null;
-    } catch {
-        return null;
-    }
-}
-
-function Chat() {
+export default function Chat() {
     const containerRef = useRef<HTMLDivElement>(null);
-
     const navigate = useNavigate();
+    const user = getUser();
+    // States
     const [inputBody, setInputBody] = useState("");
     const [isLoading, setIsLoading] = useState(false)
     const [initialized, setInitialized] = useState(false);
+    const [locked, setLocked] = useState(false);
     const [messages, setMessages] = useState<Content[]>([]);
     const [chats, setChats] = useState<Chat[]>([]);
     const [current, setCurrent] = useState<number | null>(null);
     const [isLoggingOut, setIsLoggingOut] = useState(false);
     const [logoutError, setLogoutError] = useState("");
     const [requestError, setRequestError] = useState("");
-    const user = getUser();
+    const [lockedMsg, setLockedMsg] = useState("");
+    const [requestType, setRequestType] = useState('message');
+    const [isRequestMenuOpen, setIsRequestMenuOpen] = useState(false);
+    const selectedRequestType = requestTypes.find((type) => type.value === requestType) ?? requestTypes[0];
 
-    const handleLogout = async () => {
+    // Functions
+    const logout = async () => {
         setIsLoggingOut(true);
         setLogoutError("");
         try {
@@ -115,19 +78,14 @@ function Chat() {
         }
     };
 
-    const onNewChat = () => {
+    const newChat = () => {
         setInputBody("");
         setMessages([]);
         setCurrent(null);
         setRequestError("");
     }
 
-    const selectTemplate = (prompt: string) => {
-        onNewChat();
-        setInputBody(prompt);
-    }
-
-    const openChat = async (index: number) => {
+    const openChat = (index: number) => {
         if (current == index) return;
         if (chats.length == 0) return;
 
@@ -139,20 +97,20 @@ function Chat() {
         setRequestError("");
     }
 
-    const onSubmit = async (event: any) => {
+    const submitReq = async (event: any) => {
         event.preventDefault();
 
         const msg = inputBody.trim();
         if (isLoading || !msg) return;
 
         const tempName = `${msg.slice(0, 6)}...`;
-
         const userMessage: Content = {
             role: 'user',
             parts: [{ type: 'text', text: msg }]
         };
 
         const updatedMessages = [...messages, userMessage];
+
         setMessages(updatedMessages);
         setInputBody("");
         setIsLoading(true);
@@ -160,7 +118,6 @@ function Chat() {
 
         let targetIndex = current;
         let newChatList = [...chats];
-
         if (targetIndex === null) {
             const placeholderChat: Chat = {
                 id: 'temp',
@@ -179,99 +136,73 @@ function Chat() {
             setChats(newChatList);
         }
 
+        const id = chats[targetIndex]?.id || uuidv4();
         try {
-            let loaded = "";
-            const isQuizRequest = /\bquiz\b/i.test(msg);
             const helperMessage: Content = {
                 role: 'model',
                 parts: [{ type: 'text', text: "" }]
             };
 
-            if (isQuizRequest) {
-                const generatedQuiz = await reqQuiz(msg);
-                const generatedData: unknown = JSON.parse(generatedQuiz);
-                if (!generatedData || typeof generatedData !== 'object') {
-                    throw new Error('Quiz generation returned an invalid structure.');
-                }
-                const questions = (generatedData as Record<string, unknown>).questions;
-                if (!Array.isArray(questions)) {
-                    throw new Error('Quiz generation returned an invalid structure.');
-                }
-                const quizOutput: unknown = {
-                    type: 'quiz',
-                    questions
-                };
-                if (!isQuizOutput(quizOutput)) {
-                    throw new Error('Quiz generation returned an invalid structure.');
-                }
-                loaded = JSON.stringify(quizOutput);
+            updatedMessages.push(helperMessage);
+            setMessages([...updatedMessages]);
+
+            await sendMessage(id, messages, msg, requestType, (loaded: string) => {
                 helperMessage.parts[0] = { type: 'text', text: loaded };
-                updatedMessages.push(helperMessage);
                 setMessages([...updatedMessages]);
-            } else {
-                updatedMessages.push(helperMessage);
-                setMessages([...updatedMessages]);
-                const stream = await streamReq("Test", messages, msg);
-                for await (const chunk of stream) {
-                    loaded += chunk.text();
-
-                    helperMessage.parts[0] = { type: 'text', text: loaded };
-
-                    setMessages([...updatedMessages]);
-                }
-            }
+            });
 
             if (current === null) {
                 const chatName = await createTitle(msg);
-                const data = await createChat(user?.uid || "", chatName || tempName, updatedMessages);
+                const data = await createChat(id, user?.uid || "", chatName || tempName, updatedMessages);
                 if (!data) return;
 
                 setChats(prevChats =>
                     prevChats.map((chat, index) => (index == targetIndex ? data : chat))
                 );
-
             } else {
-                const id = chats[current]?.id;
-                await updateChatHistory(user?.uid || "", id,
-                    userMessage,
-                    {
-                        role: 'model',
-                        parts: [{ type: 'text', text: loaded }]
-                    });
+                await updateChatHistory(user?.uid || "", id,  userMessage, helperMessage);
             }
-        } catch (error) {
-            console.error(error);
-            setRequestError('Unable to generate a response. Please try again.');
+        } catch (e) {
+            console.error(e);
+            setRequestError('Unable to generate a response at this time.')
         } finally {
             setIsLoading(false);
         }
-    };
+    }
 
     useEffect(() => {
-        const load = async () => {
-            if (!user) return;
+        const init = async () => {
+            if (!user || initialized) return;
             try {
-                const chats = await getUserChats(user?.uid); //TODO rewrite the getuserChats method to only return ids
-                setChats(chats || []);
+                const chatList = await getUserChats(user?.uid);
+                setChats(chatList || []);
+
+                const [reached, data] = await QuotaReached(user.uid, 'generation');
+                setLocked(reached);
+
+                if (reached) {
+                    setLockedMsg(
+                        GetMessage(data?.date.toDate()) || ""
+                    );
+                }
+
                 setInitialized(true);
             } catch (e) {
                 console.error(e);
             }
         }
-        if(!initialized) {
-            load();
-        }
+
+        init();
 
         const el = containerRef.current;
         if (el) {
             el.scrollTop = el.scrollHeight;
         }
-
-    }, [user, messages])
+    }, [user, messages]);
 
     if (!initialized) {
         return (
-            <main className="workspace loading-screen">
+            <main className="loading-screen">
                 <div className="loading-content">
                     <i className="fa-solid fa-atom" aria-hidden="true" />
                     <div
@@ -303,7 +234,7 @@ function Chat() {
                 <span aria-hidden="true" className="header-logo" onClick={() => { navigate("/") }}>
                     <h6><i className="fa-solid fa-atom" /> Newton-Physics.AI</h6>
                 </span>
-                <button className="chat-btn" onClick={onNewChat}>
+                <button className="chat-btn" onClick={newChat}>
                     <h6><i className="fa-solid fa-pen-to-square" aria-hidden="true" /> New chat</h6>
                 </button>
                 <div className="chats-cont">
@@ -332,7 +263,7 @@ function Chat() {
                                 className="logout-option"
                                 type="button"
                                 role="menuitem"
-                                onClick={handleLogout}
+                                onClick={logout}
                                 disabled={isLoggingOut}
                             >
                                 <i className="fa-solid fa-arrow-right-from-bracket" aria-hidden="true" />
@@ -353,7 +284,7 @@ function Chat() {
 
                         {templates.map((temp, index) => {
                             return (
-                                <div key={index} onClick={() => { selectTemplate(temp.prompt) }} className="action-card">
+                                <div key={index} onClick={() => { if(locked) return; setInputBody(temp.prompt) }} className="action-card">
                                     <i className={temp.icon}></i>
                                     <h3>{temp.title}</h3>
                                     <p>{temp.desc}</p>
@@ -365,7 +296,7 @@ function Chat() {
                         {messages.map((msg) => (
                             msg.parts.map((part, i) => {
                                 const quiz = msg.role === 'model' && part.type === 'text'
-                                    ? parseQuizOutput(part.text)
+                                    ? ParseQuiz(part.text)
                                     : null;
                                 if (quiz) {
                                     return <Quiz key={i} quiz={quiz} />;
@@ -399,9 +330,61 @@ function Chat() {
                         )}
                         {requestError && <p className="chat-error" role="alert">{requestError}</p>}
                     </div>
-                    <form className="input-area" onSubmit={onSubmit}>
-                        <i className="fa-solid fa-comments" style={{ color: 'var(--text-s)', fontSize: '14px' }}></i>
-                        <input type="text" id="inp" placeholder="Learn physics..." value={inputBody} onChange={(e) => setInputBody(e.target.value)} disabled={isLoading} />
+                    <form className={`input-area ${locked ? 'input-locked' : ''}`} onSubmit={submitReq}>
+                        <i className={locked ? "fa-solid fa-stopwatch" : "fa-solid fa-comments"} style={{ color: 'var(--text-s)', fontSize: '14px' }}></i>
+                        <input type="text" id="inp" placeholder={locked ? lockedMsg : "Learn physics..."} value={inputBody} onChange={(e) => {if(locked) return; setInputBody(e.target.value)}} disabled={isLoading || locked} />
+                        <div
+                            className="request-type-picker"
+                            onBlur={(event) => {
+                                if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
+                                    setIsRequestMenuOpen(false);
+                                }
+                            }}
+                            onKeyDown={(event) => {
+                                if (event.key === 'Escape') setIsRequestMenuOpen(false);
+                            }}
+                        >
+                            <button
+                                className="request-type-trigger"
+                                type="button"
+                                aria-label={`Request type: ${selectedRequestType.label}`}
+                                aria-haspopup="menu"
+                                aria-expanded={isRequestMenuOpen}
+                                onClick={() => setIsRequestMenuOpen((open) => !open)}
+                                disabled={isLoading}
+                            >
+                                <i className={selectedRequestType.icon} aria-hidden="true" />
+                                <span>{selectedRequestType.label}</span>
+                                <i className={`fa-solid fa-chevron-${isRequestMenuOpen ? 'down' : 'up'} request-type-chevron`} aria-hidden="true" />
+                            </button>
+                            {isRequestMenuOpen && (
+                                <div className="request-type-menu" role="menu" aria-label="Choose request type">
+                                    {requestTypes.map((type) => (
+                                        <button
+                                            key={type.value}
+                                            className={`request-type-option${requestType === type.value ? ' selected' : ''}`}
+                                            type="button"
+                                            role="menuitemradio"
+                                            aria-checked={requestType === type.value}
+                                            onClick={() => {
+                                                setRequestType(type.value);
+                                                setIsRequestMenuOpen(false);
+                                            }}
+                                        >
+
+                                            <div className="request-type-option-icon">
+                                                <i className={`${type.icon}`} aria-hidden="true" />
+                                            </div>
+                                            <span className="request-type-option-copy">
+                                                <span className="request-type-option-label">{type.label}</span>
+                                                <span className="request-type-option-description">{type.description}</span>
+                                            </span>
+                                            {requestType === type.value && <i className="fa-solid fa-check request-type-check" aria-hidden="true" />}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
                         <button id="btn" type="submit" disabled={isLoading} style={{ backgroundColor: '#ffffff00', border: 'none', color: 'var(--accent)', cursor: 'pointer' }}>
                             <i className="fa-solid fa-arrow-right"></i>
                         </button>
@@ -411,5 +394,3 @@ function Chat() {
         </>
     );
 }
-
-export default Chat;

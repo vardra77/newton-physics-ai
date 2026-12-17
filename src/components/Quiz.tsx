@@ -4,7 +4,6 @@ import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
 import "../styles/Quiz.css";
-import { count } from 'firebase/firestore';
 
 type QuizChoice = {
     index: number,
@@ -23,7 +22,16 @@ type QuizOutput = {
     questions: QuizQuestion[]
 }
 
-export default function Quiz({ quiz }: { quiz: QuizOutput }) {
+export function ParseQuiz(input: string): QuizOutput | null {
+    try {
+        const parsed: QuizOutput = JSON.parse(input);
+        return parsed;
+    } catch {
+        return null;
+    }
+}
+
+export function Quiz({ quiz }: { quiz: QuizOutput }) {
     const [answers, setAnswers] = useState<Record<number, number>>({});
     const [questionIndex, setQuestionIndex] = useState(0);
     const [activeExplanation, setActiveExplanation] = useState<{ question: QuizQuestion; choice: QuizChoice } | null>(null);
@@ -93,7 +101,11 @@ export default function Quiz({ quiz }: { quiz: QuizOutput }) {
                             >
                                 <span className="quiz-choice-letter">{String.fromCharCode(65 + choiceIndex)}</span>
 
-                                <span className="quiz-choice-content">{choice.content}</span>
+                                <span className="quiz-choice-content">
+                                    <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>
+                                        {choice.content}
+                                    </ReactMarkdown>
+                                </span>
                                 {selectedIndex !== undefined && isCorrect && <i className="fa-solid fa-check" aria-hidden="true" />}
                                 {isSelected && !isCorrect && <i className="fa-solid fa-xmark" aria-hidden="true" />}
                             </button>
@@ -127,7 +139,7 @@ export default function Quiz({ quiz }: { quiz: QuizOutput }) {
                     </button>
                     <div className="quiz-dots">
                         {Array.from({ length: questions.length }, (_, index) => {
-                            return(
+                            return (
                                 <button
                                     key={index}
                                     className={`quiz-dot-button${questionIndex === index ? ' is-active' : ''}`}
