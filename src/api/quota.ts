@@ -1,7 +1,19 @@
-import { getData, updateData } from './store';
+import { getData, getCollection, updateData } from './store';
 import { Timestamp } from 'firebase/firestore'
 
-export function Compare(value: Date): boolean {    
+export type Quata = {
+    name: string,
+    locked: boolean
+    date: Date
+}
+export type QuotaData = {
+    id: string,
+    tokens: number,
+    max: number,
+    date: Timestamp
+}
+
+export function Compare(value: Date): boolean {
     const today: Date = new Date();
     today.setHours(0, 0, 0, 0);
 
@@ -24,14 +36,45 @@ export function GetMessage(date: Date) {
     const mod = interval > 1 ? "hours" : "hour";
     return `You have reached your daily limit. Try again in ${interval} ${mod}`;
 }
+export function Reached(data: QuotaData): boolean {
+    const date = data?.date.toDate();
+    const isToday = Compare(date);
+    if (isToday && data?.tokens == 0) {
+        return true;
+    }
+    return false;
+}
 
-export async function QuotaReached(userId: string, type: string): Promise<[boolean, any]> {
+export async function GetQuotaList(userId: string): Promise<[Quata[], any]> {
+    try {
+        const docs = await getCollection(`Users/${userId}/quota`)
+        const list: Quata[] = [];
+        docs?.map((data: QuotaData) => {
+            var reached = Reached(data);
+            list.push(
+                {
+                    name: data.id,
+                    locked: reached,
+                    date: data?.date.toDate()
+                }
+            )
+        })
+        return [list, docs];
+    } catch (e) {
+        console.error(e);
+        throw e;
+    }
+}
+
+export async function QuotaReached(userId: string, type: string): Promise<[boolean, QuotaData | null | undefined]> {
     try {
         const doc = await getData(
             `Users/${userId}/quota`,
             type
         );
-        const data = doc?.data();
+        const data = doc?.data() as QuotaData | undefined;
+        if(!data) return [false, null];
+
         const isToday = Compare(data?.date.toDate());
 
         if (isToday && data?.tokens == 0) {
@@ -44,14 +87,16 @@ export async function QuotaReached(userId: string, type: string): Promise<[boole
     }
 }
 
-export async function UseToken(userId: string, type: string) {
+export async function UseToken(userId: string, type: string): Promise<[boolean, QuotaData | null | undefined]> {
     const path = `Users/${userId}/quota`
     try {
         const doc = await getData(
             path,
             type
         );
-        const data = doc?.data();
+        const data = doc?.data() as  QuotaData | undefined;
+        if(!data) return [false, null] as const;
+
         const tokens = data?.tokens;
         const max = data?.max;
 
@@ -69,7 +114,7 @@ export async function UseToken(userId: string, type: string) {
             toUpdate["tokens"] = newAmount;
         } else {
             console.log("Could not use token!");
-            return [false] as const;
+            return [false, null] as const;
         }
 
         await updateData(
@@ -78,7 +123,8 @@ export async function UseToken(userId: string, type: string) {
             type
         );
 
-        return [true, data] as const;
+        const updated = {...data, ...toUpdate}
+        return [true, updated] as const;
 
     } catch (e) {
         console.error(e);

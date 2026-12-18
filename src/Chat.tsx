@@ -10,9 +10,10 @@ import { createChat, getUserChats, updateChatHistory, sendMessage } from './api/
 import type { Chat } from './api/chat.js';
 import type { Content } from "firebase/ai";
 import { signUserOut, getUser } from './api/auth.js';
-import {Quiz, ParseQuiz} from './components/Quiz.js'
+import { Quiz, ParseQuiz } from './components/Quiz.js'
 import { v4 as uuidv4 } from 'uuid';
-import { QuotaReached, GetMessage } from './api/quota.js';
+import { GetQuotaList, GetMessage, QuotaReached, UseToken, Reached } from './api/quota.js';
+import type { Quata } from './api/quota.js';
 
 /*
 Message templates
@@ -39,9 +40,9 @@ const templates = [
 ]
 
 const requestTypes = [
-    { value: 'message', label: 'Message / text', description: 'Ask a physics question', icon: 'fa-solid fa-comments' },
-    { value: 'quiz', label: 'Quiz', description: 'Test your understanding', icon: 'fa-solid fa-clipboard-question' },
-    { value: 'study-guide', label: 'Study guide', description: 'Review a topic step by step', icon: 'fa-solid fa-book-open' }
+    { value: 'message', label: 'Message / text', description: 'Ask a physics question', icon: 'fa-solid fa-comments', quota: "messages" },
+    { value: 'quiz', label: 'Quiz', description: 'Test your understanding', icon: 'fa-solid fa-clipboard-question', quota: "generation" },
+    { value: 'study-guide', label: 'Study guide', description: 'Review a topic step by step', icon: 'fa-solid fa-book-open', quota: "generation" }
 ];
 
 export default function Chat() {
@@ -52,6 +53,7 @@ export default function Chat() {
     const [inputBody, setInputBody] = useState("");
     const [isLoading, setIsLoading] = useState(false)
     const [initialized, setInitialized] = useState(false);
+    const [quota, setQuota] = useState<Quata[]>([]);
     const [locked, setLocked] = useState(false);
     const [messages, setMessages] = useState<Content[]>([]);
     const [chats, setChats] = useState<Chat[]>([]);
@@ -62,9 +64,30 @@ export default function Chat() {
     const [lockedMsg, setLockedMsg] = useState("");
     const [requestType, setRequestType] = useState('message');
     const [isRequestMenuOpen, setIsRequestMenuOpen] = useState(false);
-    const selectedRequestType = requestTypes.find((type) => type.value === requestType) ?? requestTypes[0];
 
     // Functions
+    const getReqData = (req: string | undefined | null) => {
+        req = req || requestType;
+        return requestTypes.find((type) => type.value === req) ?? requestTypes[0];
+    }
+
+    const checkQuota = (req: string | undefined | null, list: Quata[] | null | undefined) => {
+        list = list || quota;
+        if (list.length == 0) return;
+
+        const reqData = getReqData(req);
+        const data: Quata | undefined = list.find((item) => item.name === reqData?.quota);
+        if (!data) return;
+
+        const reached = data.locked;
+        if (reached) {
+            setLockedMsg(
+                GetMessage(data?.date) || ""
+            );
+        }
+        setLocked(reached);
+    }
+
     const logout = async () => {
         setIsLoggingOut(true);
         setLogoutError("");
@@ -100,6 +123,16 @@ export default function Chat() {
     const submitReq = async (event: any) => {
         event.preventDefault();
 
+        setInputBody("");
+        setRequestError("");
+
+        const reqData = getReqData(null);
+        const [atQuota] = await QuotaReached(user?.uid || "", reqData.quota);
+        if (atQuota) {
+            setRequestError(`You have reached your daily limit for ${reqData.quota} please try again later`);
+            return;
+        }
+
         const msg = inputBody.trim();
         if (isLoading || !msg) return;
 
@@ -112,12 +145,11 @@ export default function Chat() {
         const updatedMessages = [...messages, userMessage];
 
         setMessages(updatedMessages);
-        setInputBody("");
         setIsLoading(true);
-        setRequestError("");
 
         let targetIndex = current;
         let newChatList = [...chats];
+        let id = "";
         if (targetIndex === null) {
             const placeholderChat: Chat = {
                 id: 'temp',
@@ -126,17 +158,17 @@ export default function Chat() {
             };
             newChatList = [placeholderChat, ...chats];
             targetIndex = 0;
+            id = uuidv4();
 
             setChats(newChatList);
-            setCurrent(targetIndex);
         } else {
+            id = chats[targetIndex]?.id;
             newChatList = newChatList.map((chat, index) =>
                 index === targetIndex ? { ...chat, messages: updatedMessages } : chat
             );
             setChats(newChatList);
         }
 
-        const id = chats[targetIndex]?.id || uuidv4();
         try {
             const helperMessage: Content = {
                 role: 'model',
@@ -159,8 +191,25 @@ export default function Chat() {
                 setChats(prevChats =>
                     prevChats.map((chat, index) => (index == targetIndex ? data : chat))
                 );
+                setCurrent(targetIndex);
+
             } else {
-                await updateChatHistory(user?.uid || "", id,  userMessage, helperMessage);
+                await updateChatHistory(user?.uid || "", id, userMessage, helperMessage);
+            }
+            const [used, data] = await UseToken(user?.uid || "", reqData.quota);
+            if (used && data) {
+                const usedAll = Reached(data);
+                if (usedAll) {
+                    const updatedQuota = quota.map((item) =>
+                        item.name === reqData.quota
+                            ? { ...item, locked: usedAll }
+                            : item
+                    );
+                    console.log(updatedQuota);
+
+                    setQuota(updatedQuota);
+                    checkQuota(reqData.value, updatedQuota);
+                }
             }
         } catch (e) {
             console.error(e);
@@ -177,14 +226,10 @@ export default function Chat() {
                 const chatList = await getUserChats(user?.uid);
                 setChats(chatList || []);
 
-                const [reached, data] = await QuotaReached(user.uid, 'generation');
-                setLocked(reached);
+                const [list] = await GetQuotaList(user.uid);
+                setQuota(list);
 
-                if (reached) {
-                    setLockedMsg(
-                        GetMessage(data?.date.toDate()) || ""
-                    );
-                }
+                checkQuota("messages", list);
 
                 setInitialized(true);
             } catch (e) {
@@ -284,7 +329,7 @@ export default function Chat() {
 
                         {templates.map((temp, index) => {
                             return (
-                                <div key={index} onClick={() => { if(locked) return; setInputBody(temp.prompt) }} className="action-card">
+                                <div key={index} onClick={() => { if (locked) return; setInputBody(temp.prompt) }} className="action-card">
                                     <i className={temp.icon}></i>
                                     <h3>{temp.title}</h3>
                                     <p>{temp.desc}</p>
@@ -332,7 +377,7 @@ export default function Chat() {
                     </div>
                     <form className={`input-area ${locked ? 'input-locked' : ''}`} onSubmit={submitReq}>
                         <i className={locked ? "fa-solid fa-stopwatch" : "fa-solid fa-comments"} style={{ color: 'var(--text-s)', fontSize: '14px' }}></i>
-                        <input type="text" id="inp" placeholder={locked ? lockedMsg : "Learn physics..."} value={inputBody} onChange={(e) => {if(locked) return; setInputBody(e.target.value)}} disabled={isLoading || locked} />
+                        <input type="text" id="inp" placeholder={locked ? lockedMsg : "Learn physics..."} value={locked ? '' : inputBody} onChange={(e) => { if (locked) return; setInputBody(e.target.value) }} disabled={isLoading || locked} />
                         <div
                             className="request-type-picker"
                             onBlur={(event) => {
@@ -347,14 +392,14 @@ export default function Chat() {
                             <button
                                 className="request-type-trigger"
                                 type="button"
-                                aria-label={`Request type: ${selectedRequestType.label}`}
+                                aria-label={`Request type: ${getReqData(null).label}`}
                                 aria-haspopup="menu"
                                 aria-expanded={isRequestMenuOpen}
                                 onClick={() => setIsRequestMenuOpen((open) => !open)}
                                 disabled={isLoading}
                             >
-                                <i className={selectedRequestType.icon} aria-hidden="true" />
-                                <span>{selectedRequestType.label}</span>
+                                <i className={getReqData(null).icon} aria-hidden="true" />
+                                <span>{getReqData(null).label}</span>
                                 <i className={`fa-solid fa-chevron-${isRequestMenuOpen ? 'down' : 'up'} request-type-chevron`} aria-hidden="true" />
                             </button>
                             {isRequestMenuOpen && (
@@ -369,6 +414,7 @@ export default function Chat() {
                                             onClick={() => {
                                                 setRequestType(type.value);
                                                 setIsRequestMenuOpen(false);
+                                                checkQuota(type.value, null);
                                             }}
                                         >
 
