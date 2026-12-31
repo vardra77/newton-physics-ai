@@ -19,6 +19,7 @@ type QuizQuestion = {
 
 type QuizOutput = {
     type: 'quiz',
+    title: string,
     questions: QuizQuestion[]
 }
 
@@ -70,7 +71,7 @@ export function Quiz({ quiz }: { quiz: QuizOutput }) {
         <section className="quiz-output" aria-label="Interactive quiz">
             <header className="quiz-header">
                 <span className="quiz-eyebrow">KNOWLEDGE CHECK</span>
-                <h2>Physics quiz</h2>
+                <h2>{quiz.title || "Physics quiz"}</h2>
                 <p>{quiz.questions.length} {quiz.questions.length === 1 ? 'question' : 'questions'}</p>
             </header>
             <article className="quiz-question">

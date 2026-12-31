@@ -13,6 +13,15 @@ export type QuotaData = {
     date: Timestamp
 }
 
+export function CreateQuota(type: string) : Omit<QuotaData, "id"> {
+    const max: number = type == "gen" ? import.meta.env.VITE_MAX_GEN : import.meta.env.VITE_MAX_MSG;
+    return {
+        tokens: max,
+        max: max,
+        date: Timestamp.fromDate(new Date())
+    }
+}
+
 export function Compare(value: Date): boolean {
     const today: Date = new Date();
     today.setHours(0, 0, 0, 0);
@@ -73,6 +82,7 @@ export async function QuotaReached(userId: string, type: string): Promise<[boole
             type
         );
         const data = doc?.data() as QuotaData | undefined;
+        console.log(data);
         if(!data) return [false, null];
 
         const isToday = Compare(data?.date.toDate());

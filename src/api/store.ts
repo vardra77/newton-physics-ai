@@ -1,20 +1,21 @@
 import app from "./app";
 import { getFirestore, doc, setDoc, getDoc, updateDoc, getDocs, collection } from "firebase/firestore";
-import { v4 as uuidv4 } from 'uuid'; // Import the v4 generator
 
 export const db = getFirestore(app);
-
-export async function setData(data: any, store: string, id = uuidv4()) {
-    const ref = doc(db, store, id);
-    if (!ref) return;
+//TODO rewrite some api stuff
+export async function setData(data: any, path: string) {
+    const ref = doc(db, path);
+    if (!ref) {
+        console.error("Invalid ref!");
+        return;
+    };
 
     try {
         await setDoc(
             ref,
             data
         );
-        data['id'] = id;
-        return data;
+        return { ...data, id: ref.id };
     } catch (e) {
         console.error(e);
     }
@@ -22,7 +23,10 @@ export async function setData(data: any, store: string, id = uuidv4()) {
 
 export async function getData(store: string, docId: string) {
     const ref = doc(db, store, docId);
-    if (!ref) return;
+    if (!ref) {
+        console.error("Invalid ref!");
+        return;
+    };
 
     try {
         return await getDoc(ref);

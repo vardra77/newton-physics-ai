@@ -6,6 +6,7 @@
   --text-p: #ffffff;
   --text-s: #666666;
   --skeleton-bg: rgba(255, 255, 255, 0.05);
+  --error-color: rgba(248, 77, 77, 0.48);
 }
 
 * {
@@ -356,7 +357,7 @@ body {
   font-weight: 500;
 }
 
-.message-helper {
+.message-model {
   background: var(--glass-bg);
   border: 1px solid var(--glass-border);
   padding: 12px 45px;
@@ -366,9 +367,26 @@ body {
   line-height: 1.6;
   color: #ddd;
 }
+.message-model li {
+  line-height: 2;
+}
+.message-model p {
+  margin-bottom: 1em;
+  margin-top: 1em;
+}
+
+.message-model p:last-child {
+  margin-bottom: 0;
+}
 
 .message p {
   margin: 0;
+}
+.chat-error {
+  color: var(--error-color);
+}
+.chat-error i {
+  margin-right: 0.3em;
 }
 
 .landing-content {
@@ -599,7 +617,6 @@ input {
 
 .workspace.chat-active .landing-content {
   justify-content: flex-end;
-  /* Snaps content nicely to bottom on stream activation */
 }
 
 .workspace.chat-active .action-grid,

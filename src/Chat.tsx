@@ -5,7 +5,7 @@ import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
 import "./styles/Chat.css";
-import { createTitle } from './api/helper';
+import { genContent } from './api/helper';
 import { createChat, getUserChats, updateChatHistory, sendMessage } from './api/chat';
 import type { Chat } from './api/chat.js';
 import type { Content } from "firebase/ai";
@@ -42,7 +42,7 @@ const templates = [
 const requestTypes = [
     { value: 'message', label: 'Message / text', description: 'Ask a physics question', icon: 'fa-solid fa-comments', quota: "messages" },
     { value: 'quiz', label: 'Quiz', description: 'Test your understanding', icon: 'fa-solid fa-clipboard-question', quota: "generation" },
-    { value: 'study-guide', label: 'Study guide', description: 'Review a topic step by step', icon: 'fa-solid fa-book-open', quota: "generation" }
+    // { value: 'study-guide', label: 'Study guide', description: 'Review a topic step by step', icon: 'fa-solid fa-book-open', quota: "generation" }
 ];
 
 export default function Chat() {
@@ -142,6 +142,7 @@ export default function Chat() {
             parts: [{ type: 'text', text: msg }]
         };
 
+        const originalMessages = messages;
         const updatedMessages = [...messages, userMessage];
 
         setMessages(updatedMessages);
@@ -184,7 +185,7 @@ export default function Chat() {
             });
 
             if (current === null) {
-                const chatName = await createTitle(msg);
+                const chatName = await genContent(msg, 'title');
                 const data = await createChat(id, user?.uid || "", chatName || tempName, updatedMessages);
                 if (!data) return;
 
@@ -205,7 +206,6 @@ export default function Chat() {
                             ? { ...item, locked: usedAll }
                             : item
                     );
-                    console.log(updatedQuota);
 
                     setQuota(updatedQuota);
                     checkQuota(reqData.value, updatedQuota);
@@ -213,7 +213,9 @@ export default function Chat() {
             }
         } catch (e) {
             console.error(e);
-            setRequestError('Unable to generate a response at this time.')
+
+            setRequestError('Unable to generate a response at this time.');
+            setMessages(originalMessages);
         } finally {
             setIsLoading(false);
         }
@@ -270,14 +272,14 @@ export default function Chat() {
 
     return (
         <>
-            <title>Newton-Physics.AI</title>
+            <title>Newton-Physics AI</title>
             <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.3.1/css/all.min.css" integrity="sha512-QeR2VH+lsBE5LSAe1Q5EnTBbe7XTBubt8dG93Y7gidSgdMCr8nVqKcfKAMyN96SV8KDbZVTDXChatu5G2KQGzg==" crossOrigin="anonymous" referrerPolicy="no-referrer"></link>
             <div className="liquid-layer">
                 <div className="orb"></div>
             </div>
             <nav className="sidebar">
                 <span aria-hidden="true" className="header-logo" onClick={() => { navigate("/") }}>
-                    <h6><i className="fa-solid fa-atom" /> Newton-Physics.AI</h6>
+                    <h6><i className="fa-solid fa-atom" /> Newton-Physics AI</h6>
                 </span>
                 <button className="chat-btn" onClick={newChat}>
                     <h6><i className="fa-solid fa-pen-to-square" aria-hidden="true" /> New chat</h6>
@@ -323,7 +325,7 @@ export default function Chat() {
             <main className="workspace" id="mainWorkspace" ref={containerRef}>
                 <div className="landing-content" id="landingUI">
                     <div className="hero-text">
-                        <h1>Newton-Physics.AI <span>Learn Physics</span></h1>
+                        <h1>Newton-Physics AI <span>Learn Physics</span></h1>
                     </div>
                     <div className="action-grid">
 
@@ -346,7 +348,7 @@ export default function Chat() {
                                 if (quiz) {
                                     return <Quiz key={i} quiz={quiz} />;
                                 }
-                                if (part.type == "text") {
+                                if (part.type == "text" && part.text != "") {
                                     return (
                                         <div key={i} className={`message-${msg.role}`}>
                                             {msg.role == 'model' ? (
@@ -362,18 +364,23 @@ export default function Chat() {
                                         </div>
                                     )
                                 } else {
+                                    if (isLoading) {
+                                        return (
+                                            <div key={i} className="skeleton-container" role="status" aria-label="Generating response">
+                                                <div className="skeleton-line" aria-hidden="true"></div>
+                                                <div className="skeleton-line" aria-hidden="true"></div>
+                                                <div className="skeleton-line" aria-hidden="true"></div>
+                                            </div>
+                                        )
+                                    }
                                     return null;
                                 }
                             })
                         ))}
-                        {isLoading && (
-                            <div className="skeleton-container" role="status" aria-label="Generating response">
-                                <div className="skeleton-line" aria-hidden="true"></div>
-                                <div className="skeleton-line" aria-hidden="true"></div>
-                                <div className="skeleton-line" aria-hidden="true"></div>
-                            </div>
-                        )}
-                        {requestError && <p className="chat-error" role="alert">{requestError}</p>}
+                        {
+                            requestError &&
+                            <p className="chat-error" role="alert"><i className="fa-solid fa-circle-exclamation"></i>{requestError}</p>
+                        }
                     </div>
                     <form className={`input-area ${locked ? 'input-locked' : ''}`} onSubmit={submitReq}>
                         <i className={locked ? "fa-solid fa-stopwatch" : "fa-solid fa-comments"} style={{ color: 'var(--text-s)', fontSize: '14px' }}></i>

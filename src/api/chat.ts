@@ -1,8 +1,7 @@
-import { getData, setData, updateData, getCollection } from './store';
+import { setData, updateData, getCollection } from './store';
 import { arrayUnion } from 'firebase/firestore'
 import type { Content } from "firebase/ai";
-import { streamReq, reqQuiz } from './helper';
-import {UseToken} from './quota';
+import { streamReq, genContent } from './helper';
 import {ParseQuiz} from '../components/Quiz'
 const STORE = "Users";
 
@@ -23,7 +22,7 @@ export async function createChat(chatId: string, userId: string, name: string, m
         messages: messages
     }
     try {
-       return await setData(data, `${STORE}/${userId}/chats`, chatId);
+       return await setData(data, `${STORE}/${userId}/chats/${chatId}`);
     } catch(e) {
         console.error(e);
     }
@@ -78,7 +77,7 @@ export async function sendMessage(id: string, history: Content[], request: strin
             }
             return;
         case 'quiz': 
-            const result = await reqQuiz(request);
+            const result = await genContent(request, 'quiz');
             update(result);
             return;
     }
